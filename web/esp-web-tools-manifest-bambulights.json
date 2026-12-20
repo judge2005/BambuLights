@@ -6,9 +6,46 @@
     "builds": [
       {
         "chipFamily": "ESP32",
-        "improv": false,
+        "improv": true,
         "parts": [
-         { "path": "bl_firmware_merged_pico32.bin", "offset": 0 }
+          { "path": "bl_bootloader_pico32.bin", "offset": 4096 },
+          { "path": "bl_partitions.bin", "offset": 32768 },
+          { "path": "bl_boot_app0.bin", "offset": 57344 },
+          { "path": "bl_firmware_pico32.bin", "offset": 65536 },
+          { "path": "bl_littlefs.bin", "offset": 2818048 }
+        ]
+      },
+      {
+        "chipFamily": "ESP32-C3",
+        "improv": true,
+        "parts": [
+          { "path": "bl_bootloader_c3.bin", "offset": 0 },
+          { "path": "bl_partitions.bin", "offset": 32768 },
+          { "path": "bl_boot_app0.bin", "offset": 57344 },
+          { "path": "bl_firmware_c3.bin", "offset": 65536 },
+          { "path": "bl_littlefs.bin", "offset": 2818048 }
+        ]
+      },
+      {
+        "chipFamily": "ESP32-S2",
+        "improv": true,
+        "parts": [
+          { "path": "bl_bootloader_s2.bin", "offset": 4096 },
+          { "path": "bl_partitions.bin", "offset": 32768 },
+          { "path": "bl_boot_app0.bin", "offset": 57344 },
+          { "path": "bl_firmware_s2.bin", "offset": 65536 },
+          { "path": "bl_littlefs.bin", "offset": 2818048 }
+        ]
+      },
+      {
+        "chipFamily": "ESP32-S3",
+        "improv": true,
+        "parts": [
+          { "path": "bl_bootloader_s3.bin", "offset": 0 },
+          { "path": "bl_partitions.bin", "offset": 32768 },
+          { "path": "bl_boot_app0.bin", "offset": 57344 },
+          { "path": "bl_firmware_s3.bin", "offset": 65536 },
+          { "path": "bl_littlefs.bin", "offset": 2818048 }
         ]
       }
     ]

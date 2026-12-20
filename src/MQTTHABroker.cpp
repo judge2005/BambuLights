@@ -33,6 +33,18 @@ const char *MQTTHABroker::effectNames[] = {
 };
 
 MQTTHABroker::MQTTHABroker() {
+    client.onConnect([this](bool sessionPresent) { this->onConnect(sessionPresent); });
+#ifdef ASYNC_MQTT_HA_CLIENT
+    client.onDisconnect([this](AsyncMqttClientDisconnectReason reason) { this->onDisconnect(reason); });
+    client.onMessage([this](char* topic, char* payload, AsyncMqttClientMessageProperties properties, size_t length, size_t index, size_t total_length) {
+        this->onMessage(topic, payload, properties, length, index, total_length);
+    });
+#else
+    client.onDisconnect([this](espMqttClientTypes::DisconnectReason reason) { this->onDisconnect(reason); });
+    client.onMessage([this](const espMqttClientTypes::MessageProperties& properties, const char* topic, const uint8_t* payload, size_t length, size_t index, size_t total_length) {
+        this->onMessage(properties, topic, payload, length, index, total_length);
+    });
+#endif
 }
 
 void MQTTHABroker::onConnect(bool sessionPresent)
@@ -88,7 +100,7 @@ void MQTTHABroker::onCompleteMessage(const espMqttClientTypes::MessageProperties
     Serial.printf("Received message %s on topic %s\n", (char*)payload, topic);
 
     if (strcmp(topic, "homeassistant/status") == 0) {
-        if (strcmp("online", (const char*)payload)) {
+        if (strcmp("online", (const char*)payload) == 0) {
             Serial.println("HA online");
             sendHADiscoveryMessage();
         }
@@ -170,18 +182,6 @@ bool MQTTHABroker::init(const String& id) {
         client.setCredentials(getUser().value.c_str(),getPassword().value.c_str());
         client.setWill(availabilityTopic, 2, true, "offline");
         client.setClientId(id.c_str());
-        client.onConnect([this](bool sessionPresent) { this->onConnect(sessionPresent); });
-#ifdef ASYNC_MTTT_HA_CLIENT
-        client.onDisconnect([this](AsyncMqttClientDisconnectReason reason) { this->onDisconnect(reason); });
-        client.onMessage([this](char* topic, char* payload, AsyncMqttClientMessageProperties properties, size_t length, size_t index, size_t total_length) {
-            this->onMessage(topic, payload, properties, length, index, total_length);
-        });
-#else
-        client.onDisconnect([this](espMqttClientTypes::DisconnectReason reason) { this->onDisconnect(reason); });
-        client.onMessage([this](const espMqttClientTypes::MessageProperties& properties, const char* topic, const uint8_t* payload, size_t length, size_t index, size_t total_length) {
-            this->onMessage(properties, topic, payload, length, index, total_length);
-        });
-#endif
         setLightModeChangeCallback([this]() { this->publishEffectState(); });
         setLightStateChangeCallback([this]() { this->publishLightState(); });
         
@@ -274,7 +274,7 @@ void MQTTHABroker::sendHADiscoveryMessage() {
 
     n = serializeJson(doc, buffer);
 
-    client.publish(discoveryTopic, 2, false, buffer);
+    client.publish(discoveryTopic, 2, true, buffer);
 
     sprintf(discoveryTopic, "homeassistant/light/%s/chamber_light/config", id.c_str());
 
@@ -295,7 +295,7 @@ void MQTTHABroker::sendHADiscoveryMessage() {
 
     n = serializeJson(doc, buffer);
 
-    client.publish(discoveryTopic, 2, false, buffer);
+    client.publish(discoveryTopic, 2, true, buffer);
 
     sprintf(discoveryTopic, "homeassistant/sensor/%s/printer_state/config", id.c_str());
 
@@ -320,9 +320,7 @@ void MQTTHABroker::sendHADiscoveryMessage() {
 
     n = serializeJson(doc, buffer);
 
-    client.publish(discoveryTopic, 2, false, buffer);
-
-    client.publish(availabilityTopic, 2, true, "online");
+    client.publish(discoveryTopic, 2, true, buffer);
 
     sprintf(discoveryTopic, "homeassistant/binary_sensor/%s/door/config", id.c_str());
 
@@ -342,7 +340,7 @@ void MQTTHABroker::sendHADiscoveryMessage() {
 
     n = serializeJson(doc, buffer);
 
-    client.publish(discoveryTopic, 2, false, buffer);
+    client.publish(discoveryTopic, 2, true, buffer);
 
     sprintf(discoveryTopic, "homeassistant/binary_sensor/%s/connection/config", id.c_str());
 
@@ -362,7 +360,7 @@ void MQTTHABroker::sendHADiscoveryMessage() {
 
     n = serializeJson(doc, buffer);
 
-    client.publish(discoveryTopic, 2, false, buffer);
+    client.publish(discoveryTopic, 2, true, buffer);
 
     client.publish(availabilityTopic, 2, true, "online");
 

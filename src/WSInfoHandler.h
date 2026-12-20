@@ -22,36 +22,12 @@ public:
         fsSize = size;
     }
     
-	void setFailedCount(const String& failedCount) {
-		this->failedCount = failedCount;
-	}
-
-	void setBrightness(const String& brightness) {
-		this->brightness = brightness;
-	}
-
-	void setClockOn(const String& clockOn) {
-		this->clockOn = clockOn;
-	}
-
-	void setTriggered(const String& triggered) {
-		this->triggered = triggered;
-	}
-
-	void setLastFailedMessage(const String& lastFailedMessage) {
-		this->lastFailedMessage = lastFailedMessage;
-	}
-
-	void setLastUpdateTime(const String& lastUpdateTime) {
-		this->lastUpdateTime = lastUpdateTime;
-	}
-
-	// void setBlankingMonitor(BlankTimeMonitor* blankingMonitor) {
-	// 	pBlankingMonitor = blankingMonitor;
-	// }
-
 	void setSsid(const String& ssid) {
 		this->ssid = ssid;
+	}
+
+	void setMqttId(const String& mqttId) {
+		this->mqttId = mqttId;
 	}
 
 	void setHostname(const String& hostname) {
@@ -69,12 +45,7 @@ private:
 	String ssid;
     String fsSize;
     String fsFree;
-	String brightness;
-	String clockOn;
-	String triggered;
-	String lastUpdateTime;
-	String lastFailedMessage;
-	String failedCount;
+	String mqttId;
 	String hostname;
 	String revision;
 };

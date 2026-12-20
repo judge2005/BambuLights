@@ -223,6 +223,11 @@ std::map<int, std::string> MQTTBroker::HMS_SEVERITY_LEVELS = {
 };
 
 MQTTBroker::MQTTBroker() : client(espMqttClientTypes::UseInternalTask::YES) {
+    client.onConnect([this](bool sessionPresent) { this->onConnect(sessionPresent); });
+    client.onDisconnect([this](espMqttClientTypes::DisconnectReason reason) { this->onDisconnect(reason); });
+    client.onMessage([this](const espMqttClientTypes::MessageProperties& properties, const char* topic, const uint8_t* payload, size_t length, size_t index, size_t total_length) {
+        this->onMessage(properties, topic, payload, length, index, total_length);
+    });
 	filter["print"]["stg_cur"] = true;
 	filter["print"]["hms"] = true;
     filter["print"]["print_error"] = true;
@@ -410,11 +415,6 @@ bool MQTTBroker::init(const String& id) {
         client.setServer(getHost().value.c_str(), getPort());
         client.setCredentials(getUser().value.c_str(),getPassword().value.c_str());
         client.setClientId(id.c_str());
-        client.onConnect([this](bool sessionPresent) { this->onConnect(sessionPresent); });
-        client.onDisconnect([this](espMqttClientTypes::DisconnectReason reason) { this->onDisconnect(reason); });
-        client.onMessage([this](const espMqttClientTypes::MessageProperties& properties, const char* topic, const uint8_t* payload, size_t length, size_t index, size_t total_length) {
-            this->onMessage(properties, topic, payload, length, index, total_length);
-        });
         client.setInsecure();
         client.setCleanSession(true);
         

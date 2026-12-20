@@ -1,4 +1,39 @@
         <div data-role="page" id="Info">
+			<script>
+			(function () {
+				if (typeof window.updateElements === "function" && !window.updateElements._infoPatched) {
+					var origUpdateElements = window.updateElements;
+
+					window.updateElements = function (values) {
+						var isInfoPage = $("#Info").hasClass("ui-page-active") || $("#clock-info").length > 0;
+
+						if (isInfoPage && values && typeof values === "object") {
+							// 1. Render #clock-info cells safely with .text() and delete them from `values`
+							//    so the old app.html never runs its unsafe [value='...'] selector or .html() on them
+							Object.keys(values).forEach(function (key) {
+								var $cell = $("#clock-info #" + key);
+								if ($cell.length > 0) {
+									$cell.text(values[key]);
+									delete values[key];
+								}
+							});
+
+							// 2. Remove any optional rows that were not populated by this payload
+							$("#clock-info tbody tr.optional-row").each(function () {
+								if ($(this).find("td").text().trim() === "...") {
+									$(this).remove();
+								}
+							});
+						}
+
+						// Pass any remaining keys (or non-Info page payloads) to original updateElements
+						origUpdateElements.call(this, values);
+					};
+
+					window.updateElements._infoPatched = true;
+				}
+			})();
+			</script>
             <div data-role="header" data-position="fixed">
                 <h1>Info</h1>
 				<a href="#mainMenu" data-rel="main-menu-panel" class="ui-btn ui-btn-left ui-btn-icon-notext ui-icon-bars ui-corner-all"></a>
@@ -12,18 +47,21 @@
 						</tr>
 					</thead>
 					<tbody>
-						<tr><th>Software Rev</th><td id="software_revision">...</td></tr>
-						<tr><th>IP Address</th><td id="wifi_ip_address">...</td></tr>
-						<tr><th>MAC Address</th><td id="wifi_mac_address">...</td></tr>
+						<tr><th>Software&nbsp;Rev</th><td id="software_revision">...</td></tr>
+						<tr><th>IP&nbsp;Address</th><td id="wifi_ip_address">...</td></tr>
+						<tr><th>MAC&nbsp;Address</th><td id="wifi_mac_address">...</td></tr>
 						<tr><th>Connected To</th><td id="wifi_ssid">...</td></tr>
 						<tr><th>SSID</th><td id="wifi_ap_ssid">...</td></tr>
-						<tr><th>Chip Rev</th><td id="esp_chip_id">...</td></tr>
-						<tr><th>Free Heap</th><td id="esp_free_heap">...</td></tr>
-						<tr><th>Free IRAM Heap</th><td id="esp_free_iram_heap">...</td></tr>
-						<tr><th>Heap Low Water Mark</th><td id="esp_free_heap_min">...</td></tr>
-						<tr><th>Largest Free Heap Block</th><td id="esp_max_alloc_heap">...</td></tr>
-						<tr><th>Sketch Size</th><td id="esp_sketch_size">...</td></tr>
-						<tr><th>Free Sketch Space</th><td id="esp_sketch_space">...</td></tr>
+						<tr><th>MQTT&nbsp;ID</th><td id="mqtt_id">...</td></tr>
+						<tr><th>Chip&nbsp;Rev</th><td id="esp_chip_id">...</td></tr>
+						<tr><th>Free&nbsp;Heap</th><td id="esp_free_heap">...</td></tr>
+						<tr class="optional-row"><th>Free&nbsp;IRAM&nbsp;Heap</th><td id="esp_free_iram_heap">...</td></tr>
+						<tr class="optional-row"><th>Free&nbsp;PSRAM</th><td id="esp_free_psram">...</td></tr>
+						<tr><th>Heap&nbsp;Low&nbsp;Water&nbsp;Mark</th><td id="esp_free_heap_min">...</td></tr>
+						<tr><th>Largest&nbsp;Free&nbsp;Heap&nbsp;Block</th><td id="esp_max_alloc_heap">...</td></tr>
+						<tr><th>Sketch&nbsp;Size</th><td id="esp_sketch_size">...</td></tr>
+						<tr><th>Free&nbsp;Sketch&nbsp;Space</th><td id="esp_sketch_space">...</td></tr>
+						<tr><th>Reset&nbsp;Reason</th><td id="esp_reset_reason">...</td></tr>
 					</tbody>
 				</table>
 			</div>

@@ -35,11 +35,22 @@ void WSInfoHandler::handle(AsyncWebSocketClient *client, char *data) {
 
 	root["type"] = "sv.init.info";
 
+	size_t free8bitHeap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+	size_t freeIRAMHeap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_EXEC);
+	size_t freePSRAM = psramFound() ? heap_caps_get_free_size(MALLOC_CAP_SPIRAM) : 0;
+
 	JsonVariant value = root.createNestedObject("value");
-	value["esp_free_iram_heap"] = heap_caps_get_free_size(MALLOC_CAP_IRAM_8BIT | MALLOC_CAP_32BIT);
-	value["esp_free_heap"] = ESP.getFreeHeap();
-	value["esp_free_heap_min"] = ESP.getMinFreeHeap();
-	value["esp_max_alloc_heap"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+
+	value["esp_free_heap"] = free8bitHeap;
+	if (freeIRAMHeap > 0) {
+		value["esp_free_iram_heap"] = freeIRAMHeap;
+	}
+	if (freePSRAM > 0) {
+		value["esp_free_psram"] = freePSRAM;
+	}
+	value["esp_free_heap_min"] = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+	value["esp_max_alloc_heap"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+
 	value["esp_sketch_size"] = sketchSize(SKETCH_SIZE_TOTAL);
 	value["esp_sketch_space"] = sketchSize(SKETCH_SIZE_FREE);
 
@@ -49,19 +60,14 @@ void WSInfoHandler::handle(AsyncWebSocketClient *client, char *data) {
 	value["wifi_mac_address"] = WiFi.macAddress();
 	value["wifi_ssid"] = WiFi.SSID();
 	value["wifi_ap_ssid"] = ssid;
+	value["mqtt_id"] = mqttId;
 	value["hostname"] = hostname;
 	value["software_revision"] = revision;
 
     value["fs_size"] = fsSize;
     value["fs_free"] = fsFree;
-	value["brightness"] = brightness;
-	value["triggered"] = triggered;
-	value["clock_on"] = clockOn;
 
-	// value["up_time"] = uptime.uptime();
-	value["sync_time"] = lastUpdateTime;
-	value["sync_failed_msg"] = lastFailedMessage;
-	value["sync_failed_cnt"] = failedCount;
+	value["esp_reset_reason"] = esp_reset_reason();
 
 	// if (pBlankingMonitor) {
 	// 	value["on_time"] = pBlankingMonitor->onTime();

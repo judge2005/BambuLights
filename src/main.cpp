@@ -11,7 +11,7 @@
 #include <AsyncWiFiManager.h>
 #include <ConfigItem.h>
 #include <EEPROMConfig.h>
-#include <ImprovWiFi.h>
+#include <ImprovWiFiDevice.h>
 #include <Update.h>
 #include <ASyncOTAWebUpdate.h>
 #include "WSHandler.h"
@@ -23,7 +23,7 @@
 #include "MQTTHABroker.h"
 #include "BambuLights.h"
 
-#define DEBUG(...) { Serial.println(__VA_ARGS__); }
+//#define DEBUG(...) { Serial.println(__VA_ARGS__); }
 #ifndef DEBUG
 #define DEBUG(...) {  }
 #endif
@@ -32,13 +32,13 @@ static String TRUE_STRING("true");
 static String FALSE_STRING("false");
 
 const char *manifest[]{
-    // Firmware name
-    "Bambu Lighting",
-    // Firmware version
-    "0.4.6",
-    // Hardware chip/variant
+	// Firmware name
+	"Bambu Lighting",
+	// Firmware version
+	"0.5.0",
+	// Hardware chip/variant
 #if defined(CONFIG_IDF_TARGET_ESP32)
-    "ESP32",
+	"ESP32",
 #elif defined(CONFIG_IDF_TARGET_ESP32S3)
 	"ESP32-S3",
 #elif defined(CONFIG_IDF_TARGET_ESP32S2)
@@ -50,8 +50,8 @@ const char *manifest[]{
 #else
 	"Unknown",
 #endif
-    // Device name
-    "Bambu"
+	// Device name
+	"Bambu"
 };
 
 StringConfigItem hostName("hostname", 63, "bambulights");
@@ -63,7 +63,7 @@ ASyncOTAWebUpdate otaUpdater(Update, "update", "secretsauce");
 AsyncWiFiManagerParameter *hostnameParam;
 MQTTBroker mqttBroker;
 MQTTHABroker mqttHABroker;
-BambuLights *bambuLights;
+BambuLights bambuLights(LED_PIN);
 
 SemaphoreHandle_t wsMutex;
 
@@ -73,6 +73,7 @@ TaskHandle_t ledTask;
 TaskHandle_t commitEEPROMTask;
 
 String ssid = "BambuLights";
+String mqttId;
 
 BaseConfigItem* mqttConfigSet[] = {
   &hostName,
@@ -128,34 +129,82 @@ String chipId = getChipId();
 
 void createSSID() {
 	// Create a unique SSID that includes the hostname. Max SSID length is 32!
-	ssid = (chipId + hostName).substring(0, 31);
+	// Unique enough from the end of the MAC address, and short enough to read off the displays
+	uint8_t macid[6];
+	esp_efuse_mac_get_default(macid);
+	char name[16];
+	snprintf(name, sizeof(name), "%.11s%02X%02X", hostName.value.c_str(), macid[4], macid[5]);
+	ssid = name;
 }
+
+bool updateMdnsHostnameIfRunning(const char* newHostname, const char* instanceName = nullptr) {
+    if (!newHostname || strlen(newHostname) == 0) {
+        return false;
+    }
+
+    // Updates the hostname in place if mDNS is running.
+    // Returns ESP_ERR_INVALID_STATE (and does NOT start mDNS) if it isn't running.
+    if (mdns_hostname_set(newHostname) != ESP_OK) {
+        return false;
+    }
+
+    if (instanceName != nullptr) {
+        mdns_instance_name_set(instanceName);
+    }
+
+    return true;
+}
+
+class BambuLightsImprovWiFiDevice : public ImprovWiFiDevice {
+public:
+	BambuLightsImprovWiFiDevice(const char *deviceName, const char *deviceType, const char *deviceId, const char *deviceSecret)
+		: ImprovWiFiDevice(deviceName, deviceType, deviceId, deviceSecret) {}
+protected:
+    void connectWiFi(const char *ssid, const char *password) override {
+        setWiFiCredentials(ssid, password);
+    }
+
+    bool getHostName(String &hostName) override {
+        hostName = ::hostName.value;
+        return true;
+    }
+
+    /**
+     * Override the setHostName method to save the device's hostname to preferences.
+     * This method is called when the device receives a SET_HOSTNAME command from the Improv protocol.
+     */
+    improv::Error setHostName(const char *hostName) override {
+		::hostName = hostName;
+		::hostName.put();
+		::hostName.notify();
+
+        return improv::Error::ERROR_NONE;
+    }
+};
 
 void improvTaskFn(void *pArg)
 {
-  ImprovWiFi improvWiFi(
-      manifest[0],
-      manifest[1],
-      manifest[2],
-      manifest[3]);
-
-  // improvWiFi.setInfoCallback([](const char *msg) {tfts->setStatus(msg);});
-  improvWiFi.setWiFiCallback(setWiFiCredentials);
+	BambuLightsImprovWiFiDevice improvWiFi(
+        manifest[0],
+        manifest[1],
+        manifest[2],
+        manifest[3]
+	);
 
   DEBUG("Running improv");
 
   while (true)
   {
-    xSemaphoreTake(wsMutex, portMAX_DELAY);
-    improvWiFi.loop();
-    xSemaphoreGive(wsMutex);
+	xSemaphoreTake(wsMutex, portMAX_DELAY);
+	improvWiFi.loop();
+	xSemaphoreGive(wsMutex);
 
-    delay(10);
+	delay(10);
   }
 }
 
 void onLedTypeChanged(ConfigItem<byte> &item) {
-	bambuLights->updatePixelCount();
+	bambuLights.updatePixelCount();
 }
 
 std::function<void()> lightModeChanged = [](){};
@@ -188,27 +237,40 @@ void onChamberSyncChanged(ConfigItem<boolean> &chamberSync) {
 }
 
 void onNumLedsChanged(ConfigItem<byte> &item) {
-	bambuLights->updatePixelCount();
+	bambuLights.updatePixelCount();
 }
 
 template<class T>
 void onMqttParamsChanged(ConfigItem<T> &item) {
-	mqttBroker.init(ssid);
+	mqttBroker.init(mqttId);
 }
 
 template<class T>
 void onMqttHAParamsChanged(ConfigItem<T> &item) {
-	mqttHABroker.init(ssid);
+	mqttHABroker.init(mqttId);
 }
 
 template<class T>
 void onHostnameChanged(ConfigItem<T> &item) {
 	config.commit();
-	ESP.restart();
+	updateMdnsHostnameIfRunning(hostName.value.c_str(), hostName.value.c_str());
+	if (hostnameParam != nullptr) {
+		hostnameParam->setValue(hostName.value.c_str());
+	}
+	if (WiFi.isConnected()) {
+		WiFi.disconnect();
+	}
+	createSSID();
+	wifiManager.setAPCredentials(ssid.c_str(), "secretsauce");
+	if (wifiManager.isAP()) {
+		WiFi.softAP(ssid.c_str(), "secretsauce");
+	}
+	wifiManager.setHostname(hostName.value.c_str());
+	wifiManager.connect();
 }
 
 void ledTaskFn(void *pArg) {
-	bambuLights->begin();
+	bambuLights.begin();
 	BambuLights::State prevLightsState = BambuLights::noWiFi;
 	long startIdleTimeMs = 0;
 	bool inFinishedPhase = false;
@@ -219,7 +281,7 @@ void ledTaskFn(void *pArg) {
 		mqttBroker.checkConnection();
 		mqttHABroker.checkConnection();
 
-		bambuLights->setBrightness(255);	// Brightness scale factor
+		bambuLights.setBrightness(255);	// Brightness scale factor
 
 		BambuLights::State lightsState = BambuLights::noWiFi;
 
@@ -274,7 +336,7 @@ void ledTaskFn(void *pArg) {
 			doorWasOpen = mqttBroker.isDoorOpen();
 
 			boolean chamberLightIsOn = mqttBroker.isLightOn();
-            if (chamberLightIsOn != chamberLightWasOn) {
+			if (chamberLightIsOn != chamberLightWasOn) {
 				chamberLightWasOn = chamberLightIsOn;
 				if (BambuLights::getChamberSync() && (BambuLights::getLightState() != chamberLightIsOn)) {
 					BambuLights::getLightState() = chamberLightIsOn;
@@ -293,9 +355,9 @@ void ledTaskFn(void *pArg) {
 			}
 		}
 
-		bambuLights->setState(lightsState);
+		bambuLights.setState(lightsState);
 
-		bambuLights->loop();
+		bambuLights.loop();
 
 		delay(16);
 	}
@@ -316,8 +378,8 @@ void sendUpdatingInfo(AsyncResponseStream *response, boolean hasError) {
   response->print("<html><head><meta http-equiv=\"refresh\" content=\"10; url=/\"></head><body>");
 
   hasError ?
-      response->print("Update failed: please wait while the device reboots") :
-      response->print("Update OK: please wait while the device reboots");
+	  response->print("Update failed: please wait while the device reboots") :
+	  response->print("Update OK: please wait while the device reboots");
 
   response->print("</body></html>");
 }
@@ -356,6 +418,7 @@ WSHandler* wsHandlers[] {
 
 void infoCallback() {
 	wsInfoHandler.setSsid(ssid);
+	wsInfoHandler.setMqttId(mqttId);
 	wsInfoHandler.setRevision(manifest[1]);
 
 	wsInfoHandler.setFSSize(String(LittleFS.totalBytes()));
@@ -527,7 +590,7 @@ void SetupServer() {
 void commitEEPROMTaskFn(void *pArg) {
 	while(true) {
 		delay(60000);
-		Serial.println("Committing config");
+		DEBUG("Committing config");
 		config.commit();
 	}
 }
@@ -574,33 +637,90 @@ void wifiManagerTaskFn(void *pArg) {
 	}
 }
 
+static void *psram_mbedtls_calloc(size_t n, size_t size) {
+    if (psramFound()) {
+        void *ptr = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (ptr != nullptr) {
+            return ptr;
+        }
+    }
+    return heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
+static void psram_mbedtls_free(void *ptr) {
+    if (ptr == nullptr) return;
+    heap_caps_free(ptr);
+}
+
+void initMbedtlsPsram() {
+    mbedtls_platform_set_calloc_free(psram_mbedtls_calloc, psram_mbedtls_free);
+}
+
 void setup()
 {
 	/*
 	 * setup() runs on core 1
 	 */
-  Serial.begin(115200);
-  Serial.setDebugOutput(true);
+#ifdef HEAP_CAPS_SPIRAM
+	if (psramFound()) {
+		// So we don't run out of heap on s2 boards
+		heap_caps_malloc_extmem_enable(256);
+	}
+#endif
+
+	initMbedtlsPsram();
+
+	Serial.begin(115200);
+	Serial.setDebugOutput(false);
 
 	wsMutex = xSemaphoreCreateMutex();
 
-	createSSID();
+	LittleFS.begin();
+
+	// MQTT topics and Home Assistant's unique IDs are made from this. Use the default
+	// hostname rather than the device's own so it stays the same so entities keep their IDs.
+	mqttId = (chipId + hostName).substring(0, 31);
 
 	EEPROM.begin(2048);
 	initFromEEPROM();
+	createSSID();
 
-	LittleFS.begin();
+	hostName.setCallback(onHostnameChanged);
+	BambuLights::getLedType().setCallback(onLedTypeChanged);
+	BambuLights::getNumLEDs().setCallback(onNumLedsChanged);
+	BambuLights::getLightMode().setCallback(onLightModeChanged);
+	BambuLights::getLightState().setCallback(onLightStateChanged);
+	BambuLights::getChamberSync().setCallback(onChamberSyncChanged);
 
-	bambuLights = new BambuLights(LED_PIN);
+	MQTTBroker::getHost().setCallback(onMqttParamsChanged);
+	MQTTBroker::getPort().setCallback(onMqttParamsChanged);
+	MQTTBroker::getUser().setCallback(onMqttParamsChanged);
+	MQTTBroker::getPassword().setCallback(onMqttParamsChanged);
+	MQTTBroker::getSerialNumber().setCallback(onMqttParamsChanged);
 
+	MQTTHABroker::getHost().setCallback(onMqttHAParamsChanged);
+	MQTTHABroker::getPort().setCallback(onMqttHAParamsChanged);
+	MQTTHABroker::getUser().setCallback(onMqttHAParamsChanged);
+	MQTTHABroker::getPassword().setCallback(onMqttHAParamsChanged);
+
+	xTaskCreatePinnedToCore(
+		improvTaskFn, /* Function to implement the task */
+		"Improv task", /* Name of the task */
+		4096,  /* Stack size in bytes */
+		NULL,  /* Task input parameter */
+		tskIDLE_PRIORITY + 3,  /* More than background tasks */
+		&improvTask,  /* Task handle. */
+		0
+	);
+	
   xTaskCreatePinnedToCore(
-    commitEEPROMTaskFn,   /* Function to implement the task */
-    "Commit EEPROM task", /* Name of the task */
-    2048,                 /* Stack size in words */
-    NULL,                 /* Task input parameter */
-    tskIDLE_PRIORITY,     /* More than background tasks */
-    &commitEEPROMTask,    /* Task handle. */
-    xPortGetCoreID());
+	commitEEPROMTaskFn,   /* Function to implement the task */
+	"Commit EEPROM task", /* Name of the task */
+	2048,				 /* Stack size in words */
+	NULL,				 /* Task input parameter */
+	tskIDLE_PRIORITY,	 /* More than background tasks */
+	&commitEEPROMTask,	/* Task handle. */
+	xPortGetCoreID());
 
   xTaskCreatePinnedToCore(
 		ledTaskFn, /* Function to implement the task */
@@ -616,16 +736,6 @@ void setup()
 #endif
 	);
 
-  xTaskCreatePinnedToCore(
-		improvTaskFn, /* Function to implement the task */
-		"Improv task", /* Name of the task */
-		2048,  /* Stack size in words */
-		NULL,  /* Task input parameter */
-		tskIDLE_PRIORITY + 1,  /* More than background tasks */
-		&improvTask,  /* Task handle. */
-		0
-	);
-	
   wifiManager.setDebugOutput(true);
   wifiManager.setHostname(hostName.value.c_str()); // name router associates DNS entry with
   wifiManager.setCustomOptionsHTML("<br><form action='/t' name='time_form' method='post'><button name='time' onClick=\"{var now=new Date();this.value=now.getFullYear()+','+(now.getMonth()+1)+','+now.getDate()+','+now.getHours()+','+now.getMinutes()+','+now.getSeconds();} return true;\">Set Clock Time</button></form><br><form action=\"/app.html\" method=\"get\"><button>Configure Clock</button></form>");
@@ -653,33 +763,16 @@ void setup()
   esp_wifi_set_ps(WIFI_PS_NONE);
 
   xTaskCreatePinnedToCore(
-    wifiManagerTaskFn,    /* Function to implement the task */
-    "WiFi Manager task",  /* Name of the task */
-    4096,                 /* Stack size in words */
-    NULL,                 /* Task input parameter */
-    tskIDLE_PRIORITY + 2, /* Priority of the task (idle) */
-    &wifiManagerTask,     /* Task handle. */
-    0);
+	wifiManagerTaskFn,	/* Function to implement the task */
+	"WiFi Manager task",  /* Name of the task */
+	4096,				 /* Stack size in words */
+	NULL,				 /* Task input parameter */
+	tskIDLE_PRIORITY + 2, /* Priority of the task (idle) */
+	&wifiManagerTask,	 /* Task handle. */
+	0);
 
-	hostName.setCallback(onHostnameChanged);
-	BambuLights::getLedType().setCallback(onLedTypeChanged);
-	BambuLights::getNumLEDs().setCallback(onNumLedsChanged);
-	BambuLights::getLightMode().setCallback(onLightModeChanged);
-	BambuLights::getLightState().setCallback(onLightStateChanged);
-	BambuLights::getChamberSync().setCallback(onChamberSyncChanged);
-
-	MQTTBroker::getHost().setCallback(onMqttParamsChanged);
-	MQTTBroker::getPort().setCallback(onMqttParamsChanged);
-	MQTTBroker::getUser().setCallback(onMqttParamsChanged);
-	MQTTBroker::getPassword().setCallback(onMqttParamsChanged);
-	MQTTBroker::getSerialNumber().setCallback(onMqttParamsChanged);
-	mqttBroker.init(ssid);
-
-	MQTTHABroker::getHost().setCallback(onMqttHAParamsChanged);
-	MQTTHABroker::getPort().setCallback(onMqttHAParamsChanged);
-	MQTTHABroker::getUser().setCallback(onMqttHAParamsChanged);
-	MQTTHABroker::getPassword().setCallback(onMqttHAParamsChanged);
-	mqttHABroker.init(ssid);
+	mqttBroker.init(mqttId);
+	mqttHABroker.init(mqttId);
 
   Serial.print("setup() running on core ");
   Serial.println(xPortGetCoreID());
