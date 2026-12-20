@@ -29,18 +29,15 @@ This project uses PlatformIO IDE. It is easy to build and upload to the hardware
 check out the repo and open it in PlatformIO. There are builds for three modules:
 
 - ESP32 PICO D4 - this should work on any other 'original' ESP32 module such as the WROOM. This build uses pin 27 for the LED connection by default
-- ESP32-S3 - this uses pin 16 by default
-- ESP32-C3 - this uses pin 3 by default
-
-There are two artifacts:
-- firmware.bin - the firmware!
-- littlefs.bin - the GUI
+- ESP32-S2 (lolin s2 mini) - this uses pin 18 by default
+- ESP32-S3 (lolin s3 mini) - this uses pin 16 by default
+- ESP32-C3 (supermini) - this uses pin 3 by default
 
 When the software first runs it will create an access point that you can use to connect it to your local network.
-The SSID for the access point will be some hex numbers followed by _bambulights_, for example _5FC874bambulights_.
+The SSID for the access point will be _bambulights_ followed by some hex numbers for example _bambulightsC874_.
 ## Installing
 Instead of building the software, you can install a release. Go [the latest release](https://github.com/judge2005/BambuLights/releases)
-and follow the instructions.
+and follow the instructions - you can set up the WiFi connection from there and the hostname of the device.
 # Hardware
 The hardware is pretty simple. The LEDs take less than 0.7A total, so most ESP32 dev kits will be able to provide the
 5V power for the LEDs.
